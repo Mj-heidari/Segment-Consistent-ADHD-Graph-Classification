@@ -27,6 +27,17 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def load_timeseries(path: Path) -> np.ndarray:
+    if path.suffix.lower() == ".npy":
+        return np.load(path, allow_pickle=False)
+    if path.suffix.lower() == ".1d":
+        return np.loadtxt(path, comments="#")
+    if path.suffix.lower() in (".csv", ".tsv"):
+        separator = "," if path.suffix.lower() == ".csv" else "\t"
+        return pd.read_csv(path, sep=separator).to_numpy(dtype=float)
+    raise ValueError(f"Unsupported ROI time-series format: {path}")
+
+
 def windows_to_graphs(ts: np.ndarray, length: int, step: int, segments: int) -> np.ndarray:
     """Split the scan into independent chronological halves and segment each half."""
     if ts.ndim != 2 or ts.shape[1] < 2 or not np.isfinite(ts).all():
@@ -75,7 +86,7 @@ def prepare(manifest: Path, output: Path, *, length: int = 60, step: int = 30,
     nroi = None
     for row in data.itertuples(index=False):
         path = Path(row.timeseries)
-        arr = np.load(path, allow_pickle=False)
+        arr = load_timeseries(path)
         if nroi is None:
             nroi = arr.shape[1] if arr.ndim == 2 else None
         if arr.ndim != 2 or arr.shape[1] != nroi:

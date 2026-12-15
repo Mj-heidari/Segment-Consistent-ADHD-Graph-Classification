@@ -11,7 +11,8 @@ Manifest CSV columns:
 
 site is original integer 1--8; diagnosis 0 is typically developing and
 1, 2, 3 are the three ADHD subtypes; qc=1 is pass, qc=0 questionable.
-timeseries is an absolute path to one .npy [time, ROI] array per unique
+timeseries is an absolute path to one .npy, numeric .1D, .csv or .tsv
+[time, ROI] array per unique
 subject. All ROI time series must use the same atlas and ROI order. If a
 subject has multiple scans or multiple preprocessing derivatives, select one
 before leave-one-site-out splitting. Keep a local subject matching audit.

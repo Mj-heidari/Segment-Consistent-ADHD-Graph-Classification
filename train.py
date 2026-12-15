@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
-from sklearn.metrics import balanced_accuracy_score, roc_auc_score, accuracy_score
+from sklearn.metrics import balanced_accuracy_score, roc_auc_score, accuracy_score, confusion_matrix
 from torch.nn import functional as F
 
 from model import SegmentGraphNet
@@ -153,9 +153,11 @@ def experiment(data, output, seeds=(2026, 2027, 2028), weight=.1, epochs=120):
     metrics = []
     for (site, seed), frame in pred.groupby(["site", "seed"]):
         truth, prob = frame.label.to_numpy(), frame.probability.to_numpy()
+        tn, fp, fn, tp = confusion_matrix(truth, prob >= .5, labels=[0, 1]).ravel()
         metrics.append({"site": int(site), "seed": int(seed), "n": len(frame),
             "balanced_accuracy": balanced_accuracy_score(truth, prob >= .5),
-            "accuracy": accuracy_score(truth, prob >= .5), "roc_auc": roc_auc_score(truth, prob)})
+            "accuracy": accuracy_score(truth, prob >= .5), "roc_auc": roc_auc_score(truth, prob),
+            "sensitivity": float(tp/(tp+fn)), "specificity": float(tn/(tn+fp))})
     (output / "metrics.json").write_text(json.dumps(metrics, indent=2))
 
 
