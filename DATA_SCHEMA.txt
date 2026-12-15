@@ -1,0 +1,45 @@
+ADHD-200 signed graph classification: input and evaluation contract
+
+Source: ADHD-200 original phenotypic key and a single specified ADHD-200
+Preprocessed (PCP) pipeline/strategy/atlas combination. The dataset was
+released for the 2011 competition; it is not newly acquired. Reconcile
+participant IDs, site codes, diagnosis and quality control with the original
+phenotype tables before building the manifest.
+
+Manifest CSV columns:
+  subject,site,diagnosis,qc,pipeline,strategy,atlas,timeseries
+
+site is original integer 1--8; diagnosis 0 is typically developing and
+1, 2, 3 are the three ADHD subtypes; qc=1 is pass, qc=0 questionable.
+timeseries is an absolute path to one .npy [time, ROI] array per unique
+subject. All ROI time series must use the same atlas and ROI order. If a
+subject has multiple scans or multiple preprocessing derivatives, select one
+before leave-one-site-out splitting. Keep a local subject matching audit.
+Do not upload imaging data or subject-level phenotype tables to GitHub.
+
+Run:
+  python prepare.py --manifest manifest.csv --output prepared
+  python train.py --data prepared --output results_consistency --consistency 0.1
+  python train.py --data prepared --output results_zero --consistency 0
+  python analyze.py --results results_consistency
+  python analyze.py --results results_zero
+  python compare.py --full results_consistency --zero results_zero --output comparison.csv
+
+Windows are in TR units, default length 60 and stride 30, six windows per
+half scan. Paired chronological halves do not share time points. Positive
+and negative Fisher-z correlation weights remain distinct in both spatial
+blocks. The paired consistency penalty is symmetric KL on ROI attention.
+
+Only development sites contribute training and validation labels within
+each leave-one-site-out fold. The held-out site is never used for training
+or early stopping. The predefined probability threshold is 0.5. Sites
+without both diagnostic classes in validation/test are recorded as
+unevaluable, not silently counted as successful. The default experiment
+uses three independent seeds.
+
+Examine pipeline-specific head motion, age, sex, scanner and TR imbalances
+before interpreting held-out-site performance. No phenotype covariates are
+used as model inputs in this initial implementation. The attribution tests
+measure independent-seed Spearman and top-decile Jaccard similarity, plus
+probability change after removing top-scored versus randomly chosen edges.
+These are tests of stability and input sensitivity; neither is causal proof.
