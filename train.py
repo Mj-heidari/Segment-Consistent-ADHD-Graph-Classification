@@ -30,7 +30,8 @@ def subject_probability(model, edges):
     return torch.sigmoid(model(edges[:, 0])) * .5 + torch.sigmoid(model(edges[:, 1])) * .5
 
 
-def train_one(graphs, labels, train_ids, valid_ids, *, weight, seed, epochs, device):
+def train_one(graphs, labels, train_ids, valid_ids, *, weight, seed, epochs, device,
+              pairing="self"):
     seed_all(seed)
     model = SegmentGraphNet().to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4, weight_decay=1e-3)
@@ -49,11 +50,23 @@ def train_one(graphs, labels, train_ids, valid_ids, *, weight, seed, epochs, dev
             logit_a, roi_a, _ = model(x[:, 0], return_attention=True)
             logit_b, roi_b, _ = model(x[:, 1], return_attention=True)
             roi_a, roi_b = roi_a.mean(1), roi_b.mean(1)
+            if pairing == "shuffled":
+                # Match diagnosis but deliberately break the within-subject pair.
+                shuffled = torch.arange(len(y), device=device)
+                for diagnosis in (0, 1):
+                    same = torch.where(y == diagnosis)[0]
+                    if len(same) > 1:
+                        shuffled[same] = same.roll(1)
+                pairable = shuffled != torch.arange(len(y), device=device)
+                if pairable.any():
+                    roi_a, roi_b = roi_a[pairable], roi_b[shuffled[pairable]]
+                else:
+                    roi_a, roi_b = roi_a[:0], roi_b[:0]
             ce = .5 * (F.binary_cross_entropy_with_logits(logit_a, y, pos_weight=class_weight)
                        + F.binary_cross_entropy_with_logits(logit_b, y, pos_weight=class_weight))
             # Paired halves of the same subject should select similar ROIs.
             kl = .5 * (F.kl_div(roi_a.clamp_min(1e-8).log(), roi_b.detach(), reduction="batchmean")
-                        + F.kl_div(roi_b.clamp_min(1e-8).log(), roi_a.detach(), reduction="batchmean"))
+                        + F.kl_div(roi_b.clamp_min(1e-8).log(), roi_a.detach(), reduction="batchmean")) if len(roi_a) else ce.new_zeros(())
             loss = ce + weight * kl
             optimizer.zero_grad(); loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.)
@@ -106,7 +119,8 @@ def sensitivity(model, x, score, device, fraction=.1, seed=0):
     return drop
 
 
-def experiment(data, output, seeds=(2026, 2027, 2028), weight=.1, epochs=120):
+def experiment(data, output, seeds=(2026, 2027, 2028), weight=.1, epochs=120,
+               pairing="self"):
     meta = pd.read_csv(data / "subjects.csv", dtype={"subject": str})
     graphs = np.load(data / "graphs.npy", allow_pickle=False)
     if len(meta) != len(graphs) or graphs.ndim != 5 or graphs.shape[1] != 2:
@@ -116,6 +130,8 @@ def experiment(data, output, seeds=(2026, 2027, 2028), weight=.1, epochs=120):
     sites = np.sort(meta.site.unique())
     if len(sites) < 3:
         raise ValueError("At least three sites required for train/validation/test separation")
+    if pairing not in ("self", "shuffled"):
+        raise ValueError("Pairing must be self or shuffled")
     labels = meta.label.to_numpy(dtype=int)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     output.mkdir(parents=True, exist_ok=True)
@@ -131,7 +147,7 @@ def experiment(data, output, seeds=(2026, 2027, 2028), weight=.1, epochs=120):
             continue
         for seed in seeds:
             model, validation_loss = train_one(graphs, labels, train_ids, val_ids,
-                weight=weight, seed=seed, epochs=epochs, device=device)
+                weight=weight, seed=seed, epochs=epochs, device=device, pairing=pairing)
             model.eval()
             with torch.no_grad():
                 p = subject_probability(model, torch.as_tensor(graphs[test_ids], device=device)).cpu().numpy()
@@ -140,10 +156,17 @@ def experiment(data, output, seeds=(2026, 2027, 2028), weight=.1, epochs=120):
                     "seed": seed, "label": int(labels[idx]), "probability": float(prob)})
                 importance = attribution(model, graphs[idx], device)
                 top, random = sensitivity(model, graphs[idx], importance, device, seed=seed+int(idx))
+                with torch.no_grad():
+                    _, roi_a, _ = model(torch.as_tensor(graphs[idx, 0][None], device=device), return_attention=True)
+                    _, roi_b, _ = model(torch.as_tensor(graphs[idx, 1][None], device=device), return_attention=True)
+                    roi = .5 * (roi_a.mean(1) + roi_b.mean(1))
+                    normalized_entropy = (-(roi * roi.clamp_min(1e-8).log()).sum(-1)
+                                          / np.log(roi.shape[-1])).item()
                 attributions.append(importance)
                 summary.append({"subject": meta.subject.iloc[idx], "site": int(heldout), "seed": seed,
                     "validation_loss": validation_loss, "top_edge_delta": top,
-                    "random_edge_delta": random})
+                    "random_edge_delta": random, "roi_entropy_fraction": normalized_entropy,
+                    "pairing": pairing, "consistency_weight": weight})
     pred = pd.DataFrame(predictions)
     if pred.empty:
         raise ValueError("No valid two-class held-out site folds")
@@ -167,5 +190,7 @@ if __name__ == "__main__":
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--consistency", type=float, default=.1)
     p.add_argument("--epochs", type=int, default=120)
+    p.add_argument("--pairing", choices=["self", "shuffled"], default="self")
     args = p.parse_args()
-    experiment(args.data, args.output, weight=args.consistency, epochs=args.epochs)
+    experiment(args.data, args.output, weight=args.consistency, epochs=args.epochs,
+               pairing=args.pairing)

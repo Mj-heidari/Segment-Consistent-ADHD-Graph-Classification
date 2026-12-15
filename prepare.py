@@ -65,8 +65,8 @@ def windows_to_graphs(ts: np.ndarray, length: int, step: int, segments: int) -> 
     return np.asarray(output, dtype=np.float32)  # [2, S, R, R]
 
 
-def prepare(manifest: Path, output: Path, *, length: int = 60, step: int = 30,
-            segments: int = 6) -> None:
+def prepare(manifest: Path, output: Path, *, length: int = 40, step: int = 20,
+            segments: int = 3) -> None:
     data = pd.read_csv(manifest, dtype={"subject": str})
     fields = {"subject", "site", "diagnosis", "qc", "pipeline", "strategy", "atlas", "timeseries"}
     if missing := fields - set(data):
@@ -78,7 +78,11 @@ def prepare(manifest: Path, output: Path, *, length: int = 60, step: int = 30,
         data[field] = pd.to_numeric(data[field], errors="coerce")
     if data.subject.duplicated().any():
         raise ValueError("Repeated subject ID: choose one scan/derivative before splitting")
-    data = data[data.site.isin(SITE_CODES) & data.diagnosis.isin([0,1,2,3]) & data.qc.eq(1)].copy()
+    output.mkdir(parents=True, exist_ok=True)
+    eligible = data.site.isin(SITE_CODES) & data.diagnosis.isin([0,1,2,3]) & data.qc.eq(1)
+    exclusions = [{"subject": row.subject, "site": row.site, "reason": "invalid site/diagnosis or QC not pass"}
+                  for row in data.loc[~eligible].itertuples(index=False)]
+    data = data.loc[eligible].copy()
     if data.empty:
         raise ValueError("No subjects with decoded site, diagnosis and passing QC")
     data["label"] = (data.diagnosis > 0).astype(int)
@@ -93,16 +97,19 @@ def prepare(manifest: Path, output: Path, *, length: int = 60, step: int = 30,
             raise ValueError(f"Inconsistent atlas dimension in {path}")
         try:
             graph = windows_to_graphs(arr, length, step, segments)
-        except ValueError:
+        except ValueError as exc:
+            exclusions.append({"subject": row.subject, "site": row.site, "reason": str(exc)})
             continue
         graphs.append(graph)
         retained.append(row)
         hashes[str(path)] = sha256(path)
     if not retained:
         raise ValueError("No scans with sufficient clean time-series windows")
-    output.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(retained).to_csv(output / "subjects.csv", index=False)
     np.save(output / "graphs.npy", np.stack(graphs))
+    pd.DataFrame(exclusions, columns=["subject", "site", "reason"]).to_csv(output / "exclusions.csv", index=False)
+    pd.DataFrame(retained).groupby(["site", "label"]).size().rename("retained").reset_index().to_csv(
+        output / "site_counts.csv", index=False)
     (output / "provenance.json").write_text(json.dumps({
         "pipeline": data.pipeline.iloc[0], "strategy": data.strategy.iloc[0],
         "atlas": data.atlas.iloc[0], "length_TR": length, "stride_TR": step,
@@ -115,8 +122,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--manifest", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
-    p.add_argument("--length", type=int, default=60)
-    p.add_argument("--step", type=int, default=30)
-    p.add_argument("--segments", type=int, default=6)
+    p.add_argument("--length", type=int, default=40)
+    p.add_argument("--step", type=int, default=20)
+    p.add_argument("--segments", type=int, default=3)
     args = p.parse_args()
     prepare(args.manifest, args.output, length=args.length, step=args.step, segments=args.segments)
