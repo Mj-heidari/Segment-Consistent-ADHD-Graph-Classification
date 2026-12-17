@@ -1,0 +1,58 @@
+{
+  "seeds": [
+    2026,
+    2027,
+    2028
+  ],
+  "epochs": 25,
+  "window": [
+    24,
+    4,
+    3
+  ],
+  "variants": [
+    "Paired",
+    "Zero",
+    "Shuffled",
+    "GraphTransformer",
+    "GT-Paired",
+    "BrainPool"
+  ],
+  "python": "3.11.13",
+  "numpy": "2.1.2",
+  "pandas": "2.3.2",
+  "torch": "2.6.0+cu124",
+  "sklearn": "1.7.2",
+  "scipy": "1.16.2",
+  "device": "cuda",
+  "models": [
+    "BrainPool",
+    "Ensemble",
+    "ExtraTrees",
+    "GT-Paired",
+    "GraphTransformer",
+    "KernelGraph",
+    "Logistic",
+    "MultiKernel",
+    "Paired",
+    "RBF-SVM",
+    "ShrinkLR",
+    "Shuffled",
+    "TangentLR",
+    "Zero"
+  ],
+  "version": "V5 plus multi-kernel extensions",
+  "scales": [
+    24,
+    "min(48,half)"
+  ],
+  "exploratory": true,
+  "evaluable_sites": [
+    1,
+    3,
+    4,
+    5,
+    6
+  ],
+  "run_id": "b8637e45b5937ab3"
+}

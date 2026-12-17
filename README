@@ -1,0 +1,64 @@
+Segment-Consistent Graph Attention for Cross-Site ADHD Classification
+and Attribution Reproducibility
+
+Mohammad Javad Heidari, Behnaz Niazi and Ali Khadem
+K. N. Toosi University of Technology, Tehran, Iran
+
+Study
+
+This study asks whether matching regional contributions across two halves of
+a resting-state fMRI scan improves ADHD classification at an unseen site.
+A second analysis measures the repeatability of edge attributions across
+training seeds and their sensitivity to removing highly ranked connections.
+
+The evaluation includes 574 participants (256 ADHD, 318 controls) from Peking,
+KKI, NeuroIMAGE, NYU and OHSU. Each site serves once as the outer test set.
+Inner site splits determine decision thresholds and kernel parameters.
+Metrics are averaged across seeds within sites, then equally across sites.
+
+Results
+
+Configuration             Balanced accuracy       ROC AUC
+MultiKernel                    57.13%               0.596
+Paired                         53.65%               0.545
+Shuffled                       53.52%               0.543
+Zero                           52.88%               0.543
+
+Paired exceeded Zero by 0.77 percentage points in mean balanced accuracy.
+The 95% site bootstrap interval ranged from -0.80 to 2.88 percentage points.
+Between-seed attribution agreement increased at all five sites, while the
+excess score change after targeted edge removal decreased at every site.
+The analysis is exploratory. Earlier experiments informed model development
+on these same sites. The results do not establish clinical utility.
+
+Repository
+
+run.py               Experiment entry point and run provenance
+study/               Cohort selection, connectivity, training and attribution
+kernels.py           Multi-view kernel ridge and kernel-graph ensemble
+graphics.py          ROC curves and kernel selection diagnostics
+results/             Aggregate metrics for all 14 configurations
+figures/analysis/    Twelve vector figures from the analysis
+figures/manuscript/  Four vector figures used in the paper
+requirements.txt     Python dependencies
+
+The results correspond to run b8637e45b5937ab3, with Python 3.11.13,
+PyTorch 2.6.0+cu124, 25 neural training epochs and seeds 2026, 2027 and 2028.
+The archived software versions and evaluation settings are in
+results/settings.json. The public source uses portable paths and omits the
+legacy cache importer. Source changes produce a different run identifier.
+
+Data
+
+The input directory is ADHD200_ROOT, defaulting to ADHD-200 under the
+user's home directory. Inputs are the filtered Athena CC200 training
+derivatives (ADHD200_CC200_TCs_filtfix) and the consolidated phenotype
+table (adhd200_preprocessed_phenotypics.tsv). The competition test release
+is excluded. Scans, participant identifiers, individual predictions and
+trained weights are excluded from this repository.
+
+Preprocessed Connectomes Project
+https://preprocessed-connectomes-project.org/adhd200/
+
+ADHD-200 Consortium
+https://fcon_1000.projects.nitrc.org/indi/adhd200/

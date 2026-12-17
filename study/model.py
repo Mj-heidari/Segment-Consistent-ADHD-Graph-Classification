@@ -31,25 +31,25 @@ class SignedAttention(nn.Module):
 
 
 class SegmentGraphNet(nn.Module):
-    def __init__(self, width=32, dropout=.2):
-        super().__init__()
-        self.embed = nn.Linear(2, width)
-        self.spatial1 = SignedAttention(width)
-        self.spatial2 = SignedAttention(width)
-        self.roi_score = nn.Linear(width, 1)
-        self.temporal_score = nn.Linear(width, 1)
-        self.head = nn.Sequential(nn.LayerNorm(width), nn.Dropout(dropout), nn.Linear(width, 1))
+    """Signed attention with an additive regional decomposition of the logit."""
 
-    def forward(self, edges, return_attention=False):
-        # edges: [batch, segment, ROI, ROI], symmetric and zero diagonal.
-        h = self.embed(node_features(edges))
-        h = self.spatial1(h, edges)
-        h = self.spatial2(h, edges)
-        roi = self.roi_score(h).squeeze(-1).softmax(-1)
+    def __init__(self, rois=190, width=32):
+        super().__init__()
+        self.profile = nn.Sequential(nn.Linear(rois, width), nn.LayerNorm(width), nn.GELU())
+        self.strength = nn.Linear(2, width)
+        self.identity = nn.Parameter(torch.randn(rois, width) * .05)
+        self.blocks = nn.ModuleList([SignedAttention(width) for _ in range(2)])
+        self.gate = nn.Linear(width, 1)
+        self.time = nn.Linear(width, 1)
+        self.readout = nn.Linear(width, 1, bias=False)
+        self.bias = nn.Parameter(torch.zeros(()))
+
+    def forward(self, edges):
+        h = self.profile(edges) + self.strength(node_features(edges)) + self.identity
+        for block in self.blocks:
+            h = block(h, edges)
+        roi = self.gate(h).squeeze(-1).softmax(-1)
         pooled = (roi.unsqueeze(-1) * h).sum(-2)
-        temporal = self.temporal_score(pooled).squeeze(-1).softmax(-1)
-        summary = (temporal.unsqueeze(-1) * pooled).sum(-2)
-        logit = self.head(summary).squeeze(-1)
-        if return_attention:
-            return logit, roi, temporal
-        return logit
+        time = self.time(pooled).squeeze(-1).softmax(-1)
+        evidence = (time.unsqueeze(-1) * roi * self.readout(h).squeeze(-1)).sum(1)
+        return evidence.sum(-1) + self.bias, evidence, roi.mean(1)

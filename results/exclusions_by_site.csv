@@ -1,0 +1,10 @@
+site,reason,n
+1,invalid site/diagnosis or QC not pass,3
+3,invalid site/diagnosis or QC not pass,3
+4,invalid site/diagnosis or QC not pass,7
+5,invalid site/diagnosis or QC not pass,26
+6,invalid site/diagnosis or QC not pass,7
+7,Constant ROI in a selected window,1
+7,invalid site/diagnosis or QC not pass,1
+8,Constant ROI in a selected window,1
+8,invalid site/diagnosis or QC not pass,5
